@@ -20,7 +20,7 @@ const Navbar = () => {
             <Zap className="h-5 w-5 text-accent-foreground" />
           </div>
           <span className="font-display text-lg font-bold tracking-tight text-foreground">
-            ProcureAI
+            Big AI
           </span>
         </Link>
 
