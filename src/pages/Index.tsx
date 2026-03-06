@@ -10,7 +10,7 @@ const Index = () => {
       <FeaturesSection />
       <footer className="border-t bg-card py-10">
         <div className="container text-center text-sm text-muted-foreground">
-          <p>© 2026 ProcureAI — AI-Powered Procurement Orchestration</p>
+          <p>© 2026 Big AI — AI-Powered Procurement Orchestration</p>
         </div>
       </footer>
     </div>
