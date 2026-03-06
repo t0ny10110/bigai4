@@ -54,7 +54,7 @@ const HeroSection = () => {
           <div className="rounded-2xl border border-primary-foreground/10 bg-primary/40 p-2 backdrop-blur-sm">
             <Textarea
               placeholder="Enter your organization's strategic mission or transformation goal..."
-              className="min-h-[120px] resize-none border-0 bg-primary-foreground/5 text-primary-foreground placeholder:text-primary-foreground/40 focus-visible:ring-accent"
+              className="min-h-[160px] resize-none border-0 bg-primary-foreground/5 text-primary-foreground placeholder:text-primary-foreground/40 focus-visible:ring-accent"
               value={mission}
               onChange={(e) => setMission(e.target.value)}
             />
