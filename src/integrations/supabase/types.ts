@@ -14,16 +14,146 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      acceptances: {
+        Row: {
+          created_at: string
+          gig_id: string
+          id: string
+          worker_id: string
+        }
+        Insert: {
+          created_at?: string
+          gig_id: string
+          id?: string
+          worker_id: string
+        }
+        Update: {
+          created_at?: string
+          gig_id?: string
+          id?: string
+          worker_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceptances_gig_id_fkey"
+            columns: ["gig_id"]
+            isOneToOne: false
+            referencedRelation: "gigs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acceptances_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gigs: {
+        Row: {
+          category: Database["public"]["Enums"]["gig_category"]
+          created_at: string
+          description: string
+          id: string
+          latitude: number | null
+          location_name: string
+          longitude: number | null
+          pay: number
+          poster_id: string
+          slots_left: number
+          start_time: string
+          status: Database["public"]["Enums"]["gig_status"]
+          title: string
+          workers_needed: number
+        }
+        Insert: {
+          category?: Database["public"]["Enums"]["gig_category"]
+          created_at?: string
+          description?: string
+          id?: string
+          latitude?: number | null
+          location_name: string
+          longitude?: number | null
+          pay: number
+          poster_id: string
+          slots_left: number
+          start_time: string
+          status?: Database["public"]["Enums"]["gig_status"]
+          title: string
+          workers_needed: number
+        }
+        Update: {
+          category?: Database["public"]["Enums"]["gig_category"]
+          created_at?: string
+          description?: string
+          id?: string
+          latitude?: number | null
+          location_name?: string
+          longitude?: number | null
+          pay?: number
+          poster_id?: string
+          slots_left?: number
+          start_time?: string
+          status?: Database["public"]["Enums"]["gig_status"]
+          title?: string
+          workers_needed?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gigs_poster_id_fkey"
+            columns: ["poster_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          phone: string
+          photo_url: string | null
+          role: Database["public"]["Enums"]["user_role"]
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          phone: string
+          photo_url?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          phone?: string
+          photo_url?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      accept_gig: {
+        Args: { _gig_id: string; _worker_id: string }
+        Returns: {
+          message: string
+          slots_left: number
+          success: boolean
+        }[]
+      }
     }
     Enums: {
-      [_ in never]: never
+      gig_category: "catering" | "labor" | "delivery" | "other"
+      gig_status: "open" | "filled"
+      user_role: "worker" | "poster" | "both"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +280,10 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      gig_category: ["catering", "labor", "delivery", "other"],
+      gig_status: ["open", "filled"],
+      user_role: ["worker", "poster", "both"],
+    },
   },
 } as const
