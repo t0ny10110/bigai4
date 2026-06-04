@@ -1,14 +1,19 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { getMyCoords, setMyCoords, distanceKm, getProfileId } from "@/lib/session";
+import {
+  getMyCoords,
+  distanceKm,
+  getProfileId,
+  getLocationLabel,
+  getRadiusKm,
+} from "@/lib/session";
 import GigCard, { GigCardData } from "@/components/GigCard";
 import MobileShell from "@/components/MobileShell";
+import LocationPicker from "@/components/LocationPicker";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { MapPin, RefreshCw, Loader2 } from "lucide-react";
+import { RefreshCw, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-
-const RADIUS_KM = 5;
 
 type Row = {
   id: string;
@@ -32,6 +37,8 @@ const Home = () => {
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [locLabel, setLocLabel] = useState(getLocationLabel());
+  const [radius, setRadius] = useState(getRadiusKm());
 
   useEffect(() => {
     if (!profileId) navigate("/");
@@ -40,6 +47,7 @@ const Home = () => {
   const fetchGigs = useCallback(async () => {
     setLoading(true);
     const me = getMyCoords();
+    const r = getRadiusKm();
     const { data, error } = await supabase
       .from("gigs")
       .select("*")
@@ -72,7 +80,7 @@ const Home = () => {
           status: g.status,
         };
       })
-      .filter((g) => g.distanceKm === null || g.distanceKm <= RADIUS_KM)
+      .filter((g) => g.distanceKm === null || g.distanceKm <= r)
       .sort((a, b) => {
         if (a.distanceKm === null) return 1;
         if (b.distanceKm === null) return -1;
@@ -95,19 +103,10 @@ const Home = () => {
     fetchGigs();
   }, [fetchGigs]);
 
-  const requestLocation = () => {
-    if (!navigator.geolocation) {
-      toast.error("Geolocation not supported");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setMyCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        toast.success("Location updated");
-        fetchGigs();
-      },
-      () => toast.error("Location permission denied"),
-    );
+  const handleLocationChange = (next: { label: string; radius: number }) => {
+    setLocLabel(next.label);
+    setRadius(next.radius);
+    fetchGigs();
   };
 
   const handleAccept = async (gigId: string) => {
@@ -135,13 +134,11 @@ const Home = () => {
   return (
     <MobileShell title="Nearby gigs">
       <div className="flex items-center justify-between gap-2 px-5 py-3">
-        <button
-          onClick={requestLocation}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-        >
-          <MapPin className="h-3.5 w-3.5" />
-          Within {RADIUS_KM} km · Update location
-        </button>
+        <LocationPicker
+          label={locLabel}
+          radius={radius}
+          onChange={handleLocationChange}
+        />
         <Button variant="ghost" size="sm" onClick={fetchGigs} disabled={loading}>
           <RefreshCw className={loading ? "animate-spin" : ""} />
         </Button>
@@ -156,7 +153,7 @@ const Home = () => {
           <div className="rounded-xl border-2 border-dashed bg-card p-10 text-center">
             <p className="font-medium">No gigs nearby</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Try expanding your area or post the first one.
+              Try expanding your radius or pick a different area.
             </p>
             <Button className="mt-4" onClick={() => navigate("/post")}>
               Post a gig
