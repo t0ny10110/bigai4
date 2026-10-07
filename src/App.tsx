@@ -18,16 +18,7 @@ import Profile from "./pages/Profile";
 import Earning from "./pages/Earning";
 import NotFound from "./pages/NotFound";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      queryFn: async ({ queryKey }) => {
-        const { data } = await queryClient.getQueryData<any>(["__noop"]) ?? {};
-        return data;
-      },
-    },
-  },
-});
+const queryClient = new QueryClient();
 
 const Splash = () => (
   <div className="grid min-h-screen place-items-center bg-background">
