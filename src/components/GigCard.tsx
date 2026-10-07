@@ -1,91 +1,103 @@
-import { MapPin, Clock, IndianRupee, Users } from "lucide-react";
+import { motion } from "framer-motion";
+import { Check, Clock, MapPin, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+import type { Gig } from "@/lib/gigUtils";
+import { formatDistance, formatStart, payLabel } from "@/lib/gigUtils";
 
-export type GigCardData = {
-  id: string;
-  title: string;
-  pay: number;
-  distanceKm: number | null;
-  start_time: string;
-  location_name: string;
-  category: string;
-  slots_left: number;
-  workers_needed: number;
-  status: "open" | "filled";
-};
-
-const fmtTime = (iso: string) => {
-  const d = new Date(iso);
-  return d.toLocaleString(undefined, {
-    weekday: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+type Props = {
+  gig: Gig;
+  distanceKm?: number | null;
+  onAccept?: () => void;
+  accepting?: boolean;
+  mine?: boolean;
+  done?: boolean;
+  onDone?: () => void;
 };
 
 const GigCard = ({
   gig,
+  distanceKm,
   onAccept,
   accepting,
-  alreadyAccepted,
-}: {
-  gig: GigCardData;
-  onAccept?: () => void;
-  accepting?: boolean;
-  alreadyAccepted?: boolean;
-}) => {
-  const filled = gig.status === "filled" || gig.slots_left <= 0;
+  mine,
+  done,
+  onDone,
+}: Props) => {
+  const isFilled = gig.status === "filled" || gig.slots_left <= 0;
+  const showDone = Boolean(onDone) && !mine;
+
   return (
-    <div className="rounded-xl border bg-card p-4 shadow-card">
-      <div className="mb-2 flex items-start justify-between gap-3">
-        <h3 className="font-display text-base font-semibold leading-snug">{gig.title}</h3>
-        <Badge variant={filled ? "secondary" : "default"} className="capitalize">
-          {filled ? "Filled" : gig.category}
-        </Badge>
+    <motion.article
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="panel p-4"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate font-display text-lg leading-tight">
+            {gig.title}
+          </h3>
+          <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+            <MapPin className="size-3.5" />
+            {gig.location_name}
+            {distanceKm != null && (
+              <span className="ml-1 rounded-md border-2 px-1.5 py-0.5">
+                {formatDistance(distanceKm)}
+              </span>
+            )}
+          </p>
+        </div>
+        <div className="text-right">
+          <div className="font-display text-xl leading-none text-primary">
+            {payLabel(gig.pay)}
+          </div>
+          <div className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {gig.category}
+          </div>
+        </div>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
-        <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-          <IndianRupee className="h-4 w-4" />
-          {gig.pay.toLocaleString("en-IN")}
+      <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <Clock className="size-3.5" /> {formatStart(gig.start_time)}
         </span>
-        {gig.distanceKm !== null && (
-          <span className="inline-flex items-center gap-1">
-            <MapPin className="h-4 w-4" />
-            {gig.distanceKm.toFixed(1)} km
+        <span className="flex items-center gap-1">
+          <Users className="size-3.5" />
+          {isFilled ? "Filled" : `${gig.slots_left} slot${gig.slots_left === 1 ? "" : "s"} left`}
+        </span>
+        {mine && (
+          <span className="ml-auto rounded-md bg-secondary px-2 py-0.5 text-[10px] uppercase">
+            Yours
           </span>
         )}
-        <span className="inline-flex items-center gap-1">
-          <Clock className="h-4 w-4" />
-          {fmtTime(gig.start_time)}
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Users className="h-4 w-4" />
-          {gig.slots_left}/{gig.workers_needed} left
-        </span>
       </div>
-
-      <p className="mb-3 truncate text-sm text-muted-foreground">📍 {gig.location_name}</p>
 
       {onAccept && (
         <Button
+          className="mt-4 h-12 w-full border-2 font-display shadow-card"
+          disabled={isFilled || accepting || Boolean(mine)}
           onClick={onAccept}
-          disabled={filled || accepting || alreadyAccepted}
-          size="lg"
-          className={cn("w-full")}
         >
-          {alreadyAccepted
-            ? "Accepted ✓"
-            : filled
-              ? "Filled"
-              : accepting
-                ? "Accepting…"
-                : "Accept Gig"}
+          {mine ? "Your gig" : isFilled ? "Filled" : accepting ? "Accepting…" : "Accept Gig"}
         </Button>
       )}
-    </div>
+
+      {showDone && (
+        <Button
+          variant={done ? "secondary" : "default"}
+          className="mt-3 h-12 w-full border-2 font-display shadow-card"
+          onClick={onDone}
+        >
+          {done ? (
+            <>
+              <Check className="mr-1.5 size-4" strokeWidth={3} /> Done
+            </>
+          ) : (
+            "Mark done"
+          )}
+        </Button>
+      )}
+    </motion.article>
   );
 };
 
