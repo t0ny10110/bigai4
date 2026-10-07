@@ -16,18 +16,21 @@ export type Database = {
     Tables: {
       acceptances: {
         Row: {
+          completed_at: string | null
           created_at: string
           gig_id: string
           id: string
           worker_id: string
         }
         Insert: {
+          completed_at?: string | null
           created_at?: string
           gig_id: string
           id?: string
           worker_id: string
         }
         Update: {
+          completed_at?: string | null
           created_at?: string
           gig_id?: string
           id?: string
@@ -49,6 +52,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      bonus_tiers: {
+        Row: {
+          bonus_amount: number
+          created_at: string
+          gigs_needed: number
+          id: string
+        }
+        Insert: {
+          bonus_amount: number
+          created_at?: string
+          gigs_needed: number
+          id?: string
+        }
+        Update: {
+          bonus_amount?: number
+          created_at?: string
+          gigs_needed?: number
+          id?: string
+        }
+        Relationships: []
       }
       gigs: {
         Row: {
