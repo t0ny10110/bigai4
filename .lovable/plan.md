@@ -68,8 +68,8 @@ Applied across login, home, post, my gigs, profile and the location picker, keep
 **Changes**
 
 1. Enable email OTP sign-in, add a callback route, and rewrite `src/pages/Login.tsx` to use the real auth session. `src/lib/session.ts` keeps the location and radius helpers but stops being the source of "who am I".
-2. Migration: add `completed_at timestamptz` to `acceptances`; create `public.bonus_tiers(id, gigs_needed, bonus_amount)` with `SELECT` for `authenticated`, RLS enabled, and a poster/worker-scoped update path — grants issued in the same migration.
-3. New `src/pages/Earning.tsx` plus a `BonusMeter` component; "Mark done" writes `completed_at` through an update the existing acceptance policy already allows for the worker.
+2. Migration: add `completed_at timestamptz` to `acceptances`; create `public.bonus_tiers(id, gigs_needed, bonus_amount)` with `SELECT` for `authenticated` and RLS enabled so nobody can edit the tiers from the app — grants issued in the same migration.
+3. New `src/pages/Earning.tsx` plus a `BonusMeter` component. "Mark done" writes `completed_at`, which needs a new UPDATE policy on `acceptances` — that table currently has insert and read policies only.
 4. Rewrite the `:root` token block in `src/index.css` to the cream/ink/green/red palette, swap the Google Fonts import to Archivo Black + Hind, and update `fontFamily` in `tailwind.config.ts`.
 
 **Open call:** email code sign-in versus phone text-message sign-in. Email needs nothing from you; phone needs a messaging provider account.
