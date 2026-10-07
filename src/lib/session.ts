@@ -1,14 +1,5 @@
-// Mock-OTP session: stores the current profile id in localStorage.
-const KEY = "quickgig.profile_id";
-
-export const getProfileId = (): string | null =>
-  typeof window === "undefined" ? null : localStorage.getItem(KEY);
-
-export const setProfileId = (id: string) => localStorage.setItem(KEY, id);
-
-export const clearProfileId = () => localStorage.removeItem(KEY);
-
 // Search location (where the user wants to look for gigs).
+// "Who am I" now comes from the real auth session, not from here.
 const LOC_KEY = "quickgig.location";
 const LOC_LABEL_KEY = "quickgig.location_label";
 const RADIUS_KEY = "quickgig.radius_km";

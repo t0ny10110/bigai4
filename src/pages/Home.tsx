@@ -1,175 +1,164 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  getMyCoords,
-  distanceKm,
-  getProfileId,
-  getLocationLabel,
-  getRadiusKm,
-} from "@/lib/session";
-import GigCard, { GigCardData } from "@/components/GigCard";
 import MobileShell from "@/components/MobileShell";
-import LocationPicker from "@/components/LocationPicker";
+import GigCard from "@/components/GigCard";
+import { LocationPicker } from "@/components/LocationPicker";
+import { useToast } from "@/hooks/use-toast";
+import { useSession } from "@/lib/auth";
+import { getRadiusKm, getMyCoords, getLocationLabel } from "@/lib/session";
+import {
+  distanceKm,
+  type Gig,
+  type GigCategory,
+  CATEGORY_LABELS,
+} from "@/lib/gigUtils";
+import { ListFilter, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
-import { RefreshCw, Loader2 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
 
-type Row = {
-  id: string;
-  title: string;
-  pay: number;
-  start_time: string;
-  location_name: string;
-  category: string;
-  latitude: number | null;
-  longitude: number | null;
-  slots_left: number;
-  workers_needed: number;
-  status: "open" | "filled";
-  created_at: string;
-};
+type Row = Gig & { __dist?: number };
 
 const Home = () => {
-  const navigate = useNavigate();
-  const profileId = getProfileId();
-  const [gigs, setGigs] = useState<GigCardData[]>([]);
-  const [accepted, setAccepted] = useState<Set<string>>(new Set());
+  const { toast } = useToast();
+  const { session } = useSession();
+  const userId = session?.user.id;
+  const [gigs, setGigs] = useState<Row[]>([]);
+  const [acceptedIds, setAcceptedIds] = useState<Set<string>>(new Set());
+  const [category, setCategory] = useState<"all" | GigCategory>("all");
   const [loading, setLoading] = useState(true);
-  const [acceptingId, setAcceptingId] = useState<string | null>(null);
-  const [locLabel, setLocLabel] = useState(getLocationLabel());
+  const [accepting, setAccepting] = useState<string | null>(null);
+  const [origin, setOrigin] = useState(getMyCoords());
+  const [label, setLabel] = useState(getLocationLabel());
   const [radius, setRadius] = useState(getRadiusKm());
 
-  useEffect(() => {
-    if (!profileId) navigate("/");
-  }, [profileId, navigate]);
-
-  const fetchGigs = useCallback(async () => {
+  const reload = async () => {
     setLoading(true);
-    const me = getMyCoords();
-    const r = getRadiusKm();
     const { data, error } = await supabase
       .from("gigs")
       .select("*")
-      .order("created_at", { ascending: false })
-      .limit(100);
-
+      .order("created_at", { ascending: false });
     if (error) {
-      toast.error(error.message);
+      toast({ title: "Couldn't load gigs", description: error.message, variant: "destructive" });
       setLoading(false);
       return;
     }
-
-    const rows = (data ?? []) as Row[];
-    const enriched: GigCardData[] = rows
-      .map((g) => {
-        const dist =
-          g.latitude != null && g.longitude != null
-            ? distanceKm(me, { lat: g.latitude, lng: g.longitude })
-            : null;
-        return {
-          id: g.id,
-          title: g.title,
-          pay: Number(g.pay),
-          distanceKm: dist,
-          start_time: g.start_time,
-          location_name: g.location_name,
-          category: g.category,
-          slots_left: g.slots_left,
-          workers_needed: g.workers_needed,
-          status: g.status,
-        };
-      })
-      .filter((g) => g.distanceKm === null || g.distanceKm <= r)
-      .sort((a, b) => {
-        if (a.distanceKm === null) return 1;
-        if (b.distanceKm === null) return -1;
-        return a.distanceKm - b.distanceKm;
-      });
-
-    setGigs(enriched);
-
-    if (profileId) {
-      const { data: accs } = await supabase
+    const rows = (data as Gig[]).map((g) => ({
+      ...g,
+      __dist: g.latitude != null && g.longitude != null
+        ? distanceKm(origin, { lat: g.latitude, lng: g.longitude })
+        : undefined,
+    }));
+    setGigs(rows);
+    if (userId) {
+      const { data: acc } = await supabase
         .from("acceptances")
         .select("gig_id")
-        .eq("worker_id", profileId);
-      setAccepted(new Set((accs ?? []).map((a) => a.gig_id)));
+        .eq("worker_id", userId);
+      setAcceptedIds(new Set((acc ?? []).map((a: { gig_id: string }) => a.gig_id)));
     }
     setLoading(false);
-  }, [profileId]);
-
-  useEffect(() => {
-    fetchGigs();
-  }, [fetchGigs]);
-
-  const handleLocationChange = (next: { label: string; radius: number }) => {
-    setLocLabel(next.label);
-    setRadius(next.radius);
-    fetchGigs();
   };
 
-  const handleAccept = async (gigId: string) => {
-    if (!profileId) return;
-    setAcceptingId(gigId);
+  useEffect(() => {
+    reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, origin, radius]);
+
+  const visible = useMemo(() => {
+    return gigs
+      .filter((g) => g.__dist == null || g.__dist <= radius)
+      .filter((g) => category === "all" || g.category === category)
+      .sort((a, b) => {
+        const da = a.__dist ?? 9999;
+        const db = b.__dist ?? 9999;
+        return da - db;
+      });
+  }, [gigs, category, radius]);
+
+  const accept = async (gigId: string) => {
+    if (!userId) return;
+    setAccepting(gigId);
     const { data, error } = await supabase.rpc("accept_gig", {
       _gig_id: gigId,
-      _worker_id: profileId,
+      _worker_id: userId,
     });
-    setAcceptingId(null);
+    setAccepting(null);
+    const res = (data as { success: boolean; message: string } | null) ?? null;
     if (error) {
-      toast.error(error.message);
+      toast({ title: "Couldn't accept", description: error.message, variant: "destructive" });
       return;
     }
-    const result = Array.isArray(data) ? data[0] : data;
-    if (result?.success) {
-      toast.success(result.message ?? "Accepted!");
-      fetchGigs();
+    if (res?.success) {
+      toast({ title: "Gig accepted", description: res.message });
+      setAcceptedIds((s) => new Set(s).add(gigId));
+      reload();
     } else {
-      toast.error(result?.message ?? "Could not accept");
-      fetchGigs();
+      toast({ title: "Not accepted", description: res?.message ?? "Please try again." });
     }
   };
 
   return (
-    <MobileShell title="Nearby gigs">
-      <div className="flex items-center justify-between gap-2 px-5 py-3">
-        <LocationPicker
-          label={locLabel}
-          radius={radius}
-          onChange={handleLocationChange}
-        />
-        <Button variant="ghost" size="sm" onClick={fetchGigs} disabled={loading}>
-          <RefreshCw className={loading ? "animate-spin" : ""} />
-        </Button>
+    <MobileShell>
+      <div className="sticky top-0 z-20 border-b-2 bg-background/95 px-5 pb-3 pt-6 backdrop-blur">
+        <div className="flex items-center justify-between">
+          <h1 className="font-display text-2xl">Gigs near you</h1>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={reload}
+            aria-label="Refresh gigs"
+          >
+            <RefreshCw className="size-5" />
+          </Button>
+        </div>
+        <div className="mt-2">
+          <LocationPicker>
+            <button className="flex max-w-full items-center gap-1.5 rounded-full border-2 bg-card px-3 py-1.5 text-xs font-semibold shadow-card">
+              <ListFilter className="size-3.5 shrink-0" />
+              <span className="truncate">
+                {label} · {radius} km
+              </span>
+            </button>
+          </LocationPicker>
+        </div>
+        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+          {(["all", "catering", "labor", "delivery", "other"] as const).map((c) => (
+            <button
+              key={c}
+              onClick={() => setCategory(c)}
+              className={`shrink-0 rounded-full border-2 px-3 py-1 text-xs font-semibold transition-colors ${
+                category === c
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "bg-card hover:bg-secondary"
+              }`}
+            >
+              {c === "all" ? "All" : CATEGORY_LABELS[c]}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="space-y-3 px-5">
-        {loading && gigs.length === 0 ? (
-          <div className="flex justify-center py-16 text-muted-foreground">
-            <Loader2 className="h-6 w-6 animate-spin" />
-          </div>
-        ) : gigs.length === 0 ? (
-          <div className="rounded-xl border-2 border-dashed bg-card p-10 text-center">
-            <p className="font-medium">No gigs nearby</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Try expanding your radius or pick a different area.
-            </p>
-            <Button className="mt-4" onClick={() => navigate("/post")}>
-              Post a gig
-            </Button>
-          </div>
-        ) : (
-          gigs.map((g) => (
-            <GigCard
-              key={g.id}
-              gig={g}
-              onAccept={() => handleAccept(g.id)}
-              accepting={acceptingId === g.id}
-              alreadyAccepted={accepted.has(g.id)}
-            />
-          ))
+      <div className="space-y-3 px-5 py-5">
+        {loading && <p className="text-center text-sm text-muted-foreground">Loading…</p>}
+        {!loading && visible.length === 0 && (
+          <p className="py-12 text-center text-sm text-muted-foreground">
+            No gigs nearby. Try widening your search area.
+          </p>
         )}
+        {visible.map((g) => (
+          <GigCard
+            key={g.id}
+            gig={g}
+            distanceKm={g.__dist ?? null}
+            mine={Boolean(userId && g.poster_id === userId)}
+            done={acceptedIds.has(g.id)}
+            onAccept={
+              acceptedIds.has(g.id) || g.poster_id === userId
+                ? undefined
+                : () => accept(g.id)
+            }
+            accepting={accepting === g.id}
+          />
+        ))}
       </div>
     </MobileShell>
   );

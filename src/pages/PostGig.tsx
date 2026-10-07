@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { getProfileId, getMyCoords, setMyCoords } from "@/lib/session";
+import MobileShell from "@/components/MobileShell";
+import { useToast } from "@/hooks/use-toast";
+import { useSession } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -13,174 +15,163 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import MobileShell from "@/components/MobileShell";
-import { toast } from "sonner";
-import { MapPin } from "lucide-react";
+import {
+  CATEGORIES,
+  CATEGORY_LABELS,
+  type GigCategory,
+} from "@/lib/gigUtils";
+
+const toLocalInput = (d: Date) => {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 
 const PostGig = () => {
   const navigate = useNavigate();
-  const profileId = getProfileId();
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    category: "labor",
-    pay: "",
-    workers_needed: "1",
-    location_name: "",
-    start_time: "",
+  const { toast } = useToast();
+  const { session } = useSession();
+  const userId = session?.user.id;
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState<GigCategory>("catering");
+  const [pay, setPay] = useState("");
+  const [workers, setWorkers] = useState("1");
+  const [locationName, setLocationName] = useState("");
+  const [startTime, setStartTime] = useState(() => {
+    const d = new Date();
+    d.setHours(d.getHours() + 1, 0, 0, 0);
+    return toLocalInput(d);
   });
-  const [coords, setCoords] = useState(getMyCoords());
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
-
-  const useMyLocation = () => {
-    if (!navigator.geolocation) return toast.error("Geolocation not supported");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const c = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setCoords(c);
-        setMyCoords(c);
-        toast.success("Pinned current location");
-      },
-      () => toast.error("Permission denied"),
-    );
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profileId) return navigate("/");
-    if (!form.title.trim()) return toast.error("Title is required");
-    if (!form.location_name.trim()) return toast.error("Location is required");
-    if (!form.start_time) return toast.error("Start time is required");
-    const pay = Number(form.pay);
-    const workers = Number(form.workers_needed);
-    if (!pay || pay <= 0) return toast.error("Enter a valid pay amount");
-    if (!workers || workers < 1) return toast.error("Need at least 1 worker");
-
-    setLoading(true);
+  const submit = async () => {
+    if (!userId) {
+      navigate("/login");
+      return;
+    }
+    if (!title.trim() || !locationName.trim() || !pay || !workers) {
+      toast({ title: "Fill in the required fields" });
+      return;
+    }
+    const payNum = Number(pay);
+    const workerNum = Number(workers);
+    if (!Number.isFinite(payNum) || payNum <= 0) {
+      toast({ title: "Enter a valid pay amount" });
+      return;
+    }
+    if (!Number.isInteger(workerNum) || workerNum < 1) {
+      toast({ title: "Workers needed must be 1 or more" });
+      return;
+    }
+    setBusy(true);
     const { error } = await supabase.from("gigs").insert({
-      poster_id: profileId,
-      title: form.title.trim(),
-      description: form.description.trim(),
-      category: form.category as "catering" | "labor" | "delivery" | "other",
-      pay,
-      workers_needed: workers,
-      slots_left: workers,
-      location_name: form.location_name.trim(),
-      latitude: coords.lat,
-      longitude: coords.lng,
-      start_time: new Date(form.start_time).toISOString(),
+      poster_id: userId,
+      title: title.trim(),
+      description: description.trim(),
+      category,
+      pay: payNum,
+      workers_needed: workerNum,
+      slots_left: workerNum,
+      location_name: locationName.trim(),
+      start_time: new Date(startTime).toISOString(),
       status: "open",
     });
-    setLoading(false);
-    if (error) return toast.error(error.message);
-    toast.success("Gig posted!");
+    setBusy(false);
+    if (error) {
+      toast({ title: "Couldn't post gig", description: error.message, variant: "destructive" });
+      return;
+    }
+    toast({ title: "Gig posted", description: "Workers nearby can now accept it." });
     navigate("/my-gigs");
   };
 
   return (
     <MobileShell title="Post a gig">
-      <form onSubmit={submit} className="space-y-4 px-5 py-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="title">Title *</Label>
+      <div className="space-y-5 px-5 py-6">
+        <div>
+          <Label className="text-xs font-semibold uppercase tracking-wide">Title *</Label>
           <Input
-            id="title"
-            placeholder="Need 2 helpers for event"
-            value={form.title}
-            onChange={(e) => set("title", e.target.value)}
-            className="h-12"
+            className="mt-1.5 h-12 border-2"
+            placeholder="e.g. Help set up wedding buffet"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
           />
         </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="desc">Description</Label>
+        <div>
+          <Label className="text-xs font-semibold uppercase tracking-wide">Description</Label>
           <Textarea
-            id="desc"
-            placeholder="What's the work? Anything workers should bring?"
-            value={form.description}
-            onChange={(e) => set("description", e.target.value)}
-            rows={3}
+            className="mt-1.5 min-h-24 border-2"
+            placeholder="What needs doing?"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-
-        <div className="space-y-1.5">
-          <Label>Category *</Label>
-          <Select value={form.category} onValueChange={(v) => set("category", v)}>
-            <SelectTrigger className="h-12">
+        <div>
+          <Label className="text-xs font-semibold uppercase tracking-wide">Category</Label>
+          <Select
+            value={category}
+            onValueChange={(v) => setCategory(v as GigCategory)}
+          >
+            <SelectTrigger className="mt-1.5 h-12 border-2">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="catering">Catering</SelectItem>
-              <SelectItem value="labor">Labor</SelectItem>
-              <SelectItem value="delivery">Delivery</SelectItem>
-              <SelectItem value="other">Other</SelectItem>
+              {CATEGORIES.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {CATEGORY_LABELS[c]}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
-
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="pay">Pay (₹) *</Label>
+          <div>
+            <Label className="text-xs font-semibold uppercase tracking-wide">Pay (₹) *</Label>
             <Input
-              id="pay"
-              type="number"
+              className="mt-1.5 h-12 border-2"
               inputMode="numeric"
-              min="0"
               placeholder="500"
-              value={form.pay}
-              onChange={(e) => set("pay", e.target.value)}
-              className="h-12"
+              value={pay}
+              onChange={(e) => setPay(e.target.value)}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="workers">Workers needed *</Label>
+          <div>
+            <Label className="text-xs font-semibold uppercase tracking-wide">Workers *</Label>
             <Input
-              id="workers"
-              type="number"
+              className="mt-1.5 h-12 border-2"
               inputMode="numeric"
-              min="1"
-              value={form.workers_needed}
-              onChange={(e) => set("workers_needed", e.target.value)}
-              className="h-12"
+              placeholder="2"
+              value={workers}
+              onChange={(e) => setWorkers(e.target.value)}
             />
           </div>
         </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="loc">Location (area) *</Label>
-          <div className="flex gap-2">
-            <Input
-              id="loc"
-              placeholder="Indiranagar, Bengaluru"
-              value={form.location_name}
-              onChange={(e) => set("location_name", e.target.value)}
-              className="h-12"
-            />
-            <Button type="button" variant="outline" onClick={useMyLocation} className="h-12 shrink-0">
-              <MapPin className="h-4 w-4" />
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Pin: {coords.lat.toFixed(3)}, {coords.lng.toFixed(3)}
-          </p>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="time">Start time *</Label>
+        <div>
+          <Label className="text-xs font-semibold uppercase tracking-wide">Location *</Label>
           <Input
-            id="time"
-            type="datetime-local"
-            value={form.start_time}
-            onChange={(e) => set("start_time", e.target.value)}
-            className="h-12"
+            className="mt-1.5 h-12 border-2"
+            placeholder="e.g. HSR Layout, Bengaluru"
+            value={locationName}
+            onChange={(e) => setLocationName(e.target.value)}
           />
         </div>
-
-        <Button type="submit" size="lg" className="h-14 w-full text-base" disabled={loading}>
-          {loading ? "Posting…" : "Post Gig"}
+        <div>
+          <Label className="text-xs font-semibold uppercase tracking-wide">Start time</Label>
+          <Input
+            className="mt-1.5 h-12 border-2"
+            type="datetime-local"
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+          />
+        </div>
+        <Button
+          className="h-14 w-full border-2 font-display text-lg shadow-card"
+          disabled={busy}
+          onClick={submit}
+        >
+          {busy ? "Posting…" : "Post gig"}
         </Button>
-      </form>
+      </div>
     </MobileShell>
   );
 };
