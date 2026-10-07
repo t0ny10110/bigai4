@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import MobileShell from "@/components/MobileShell";
 import GigCard from "@/components/GigCard";
-import { LocationPicker } from "@/components/LocationPicker";
+import LocationPicker from "@/components/LocationPicker";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth";
 import { getRadiusKm, getMyCoords, getLocationLabel } from "@/lib/session";
@@ -16,6 +16,7 @@ import { ListFilter, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type Row = Gig & { __dist?: number };
+type AcceptResult = { success: boolean; message: string } | null;
 
 const Home = () => {
   const { toast } = useToast();
@@ -43,9 +44,10 @@ const Home = () => {
     }
     const rows = (data as Gig[]).map((g) => ({
       ...g,
-      __dist: g.latitude != null && g.longitude != null
-        ? distanceKm(origin, { lat: g.latitude, lng: g.longitude })
-        : undefined,
+      __dist:
+        g.latitude != null && g.longitude != null
+          ? distanceKm(origin, { lat: g.latitude, lng: g.longitude })
+          : undefined,
     }));
     setGigs(rows);
     if (userId) {
@@ -53,7 +55,7 @@ const Home = () => {
         .from("acceptances")
         .select("gig_id")
         .eq("worker_id", userId);
-      setAcceptedIds(new Set((acc ?? []).map((a: { gig_id: string }) => a.gig_id)));
+      setAcceptedIds(new Set((acc ?? []).map((a) => a.gig_id)));
     }
     setLoading(false);
   };
@@ -67,11 +69,7 @@ const Home = () => {
     return gigs
       .filter((g) => g.__dist == null || g.__dist <= radius)
       .filter((g) => category === "all" || g.category === category)
-      .sort((a, b) => {
-        const da = a.__dist ?? 9999;
-        const db = b.__dist ?? 9999;
-        return da - db;
-      });
+      .sort((a, b) => (a.__dist ?? 9999) - (b.__dist ?? 9999));
   }, [gigs, category, radius]);
 
   const accept = async (gigId: string) => {
@@ -82,11 +80,11 @@ const Home = () => {
       _worker_id: userId,
     });
     setAccepting(null);
-    const res = (data as { success: boolean; message: string } | null) ?? null;
     if (error) {
       toast({ title: "Couldn't accept", description: error.message, variant: "destructive" });
       return;
     }
+    const res = (Array.isArray(data) ? data[0] : data) as AcceptResult;
     if (res?.success) {
       toast({ title: "Gig accepted", description: res.message });
       setAcceptedIds((s) => new Set(s).add(gigId));
@@ -131,7 +129,7 @@ const Home = () => {
                   : "bg-card hover:bg-secondary"
               }`}
             >
-              {c === "all" ? "All" : CATEGORY_LABELS[c]}
+              {c === "all" ? "All" : CATEGORY_LABELS[c as GigCategory]}
             </button>
           ))}
         </div>
@@ -150,7 +148,6 @@ const Home = () => {
             gig={g}
             distanceKm={g.__dist ?? null}
             mine={Boolean(userId && g.poster_id === userId)}
-            done={acceptedIds.has(g.id)}
             onAccept={
               acceptedIds.has(g.id) || g.poster_id === userId
                 ? undefined

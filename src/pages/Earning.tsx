@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { MobileShell } from "@/components/MobileShell";
+import MobileShell from "@/components/MobileShell";
 import { useSession } from "@/lib/auth";
 import { BonusMeter, type Tier } from "@/components/BonusMeter";
 import { useToast } from "@/hooks/use-toast";

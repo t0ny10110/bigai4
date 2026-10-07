@@ -1,119 +1,156 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { getProfileId, getMyCoords, distanceKm } from "@/lib/session";
-import GigCard, { GigCardData } from "@/components/GigCard";
 import MobileShell from "@/components/MobileShell";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Loader2 } from "lucide-react";
+import GigCard from "@/components/GigCard";
+import { useToast } from "@/hooks/use-toast";
+import { useSession } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
+import { RefreshCw } from "lucide-react";
+import { distanceKm, type Gig } from "@/lib/gigUtils";
+import { getMyCoords } from "@/lib/session";
 
-type Gig = {
+type AcceptedRow = {
   id: string;
-  title: string;
-  pay: number;
-  start_time: string;
-  location_name: string;
-  category: string;
-  latitude: number | null;
-  longitude: number | null;
-  slots_left: number;
-  workers_needed: number;
-  status: "open" | "filled";
-};
-
-const toCard = (g: Gig): GigCardData => {
-  const me = getMyCoords();
-  const dist =
-    g.latitude != null && g.longitude != null
-      ? distanceKm(me, { lat: g.latitude, lng: g.longitude })
-      : null;
-  return {
-    id: g.id,
-    title: g.title,
-    pay: Number(g.pay),
-    distanceKm: dist,
-    start_time: g.start_time,
-    location_name: g.location_name,
-    category: g.category,
-    slots_left: g.slots_left,
-    workers_needed: g.workers_needed,
-    status: g.status,
-  };
+  gig_id: string;
+  completed_at: string | null;
+  gigs: Gig | null;
 };
 
 const MyGigs = () => {
-  const navigate = useNavigate();
-  const profileId = getProfileId();
-  const [accepted, setAccepted] = useState<GigCardData[]>([]);
-  const [posted, setPosted] = useState<GigCardData[]>([]);
+  const { toast } = useToast();
+  const { session } = useSession();
+  const userId = session?.user.id;
+  const [tab, setTab] = useState<"accepted" | "posted">("accepted");
+  const [accepted, setAccepted] = useState<AcceptedRow[]>([]);
+  const [posted, setPosted] = useState<Gig[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!profileId) {
-      navigate("/");
-      return;
-    }
-    (async () => {
-      setLoading(true);
-
-      const { data: accs } = await supabase
+  const reload = async () => {
+    if (!userId) return;
+    setLoading(true);
+    const [a, p] = await Promise.all([
+      supabase
         .from("acceptances")
-        .select("gig_id, gigs(*)")
-        .eq("worker_id", profileId)
-        .order("created_at", { ascending: false });
-
-      const acceptedGigs = (accs ?? [])
-        .map((a: { gigs: Gig | null }) => a.gigs)
-        .filter((g): g is Gig => !!g)
-        .map(toCard);
-      setAccepted(acceptedGigs);
-
-      const { data: mine } = await supabase
+        .select("id, gig_id, completed_at, gigs(*)")
+        .eq("worker_id", userId)
+        .order("created_at", { ascending: false }),
+      supabase
         .from("gigs")
         .select("*")
-        .eq("poster_id", profileId)
-        .order("created_at", { ascending: false });
-      setPosted((mine ?? []).map(toCard));
+        .eq("poster_id", userId)
+        .order("created_at", { ascending: false }),
+    ]);
+    if (a.error)
+      toast({ title: "Couldn't load accepted gigs", description: a.error.message, variant: "destructive" });
+    if (p.error)
+      toast({ title: "Couldn't load your gigs", description: p.error.message, variant: "destructive" });
+    setAccepted((a.data as unknown as AcceptedRow[]) ?? []);
+    setPosted((p.data as Gig[]) ?? []);
+    setLoading(false);
+  };
 
-      setLoading(false);
-    })();
-  }, [profileId, navigate]);
+  useEffect(() => {
+    reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
-  const Empty = ({ msg }: { msg: string }) => (
-    <div className="rounded-xl border-2 border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
-      {msg}
-    </div>
-  );
+  const markDone = async (row: AcceptedRow) => {
+    const { error } = await supabase
+      .from("acceptances")
+      .update({ completed_at: row.completed_at ? null : new Date().toISOString() })
+      .eq("id", row.id);
+    if (error) {
+      toast({ title: "Couldn't update that gig", description: error.message, variant: "destructive" });
+      return;
+    }
+    toast({
+      title: row.completed_at ? "No longer marked done" : "Marked done",
+      description: row.completed_at
+        ? "It won't count toward your bonus."
+        : "It now counts toward your bonus.",
+    });
+    reload();
+  };
+
+  const origin = getMyCoords();
 
   return (
     <MobileShell title="My gigs">
-      <div className="px-5 py-3">
-        <Tabs defaultValue="accepted">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="accepted">Accepted</TabsTrigger>
-            <TabsTrigger value="posted">Posted</TabsTrigger>
-          </TabsList>
+      <div className="space-y-4 px-5 py-5">
+        <div className="grid grid-cols-2 gap-2 rounded-xl border-2 bg-secondary p-1">
+          {(
+            [
+              { k: "accepted", l: "Accepted" },
+              { k: "posted", l: "Posted" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.k}
+              onClick={() => setTab(t.k)}
+              className={`rounded-lg py-2.5 text-sm font-display transition-all ${
+                tab === t.k
+                  ? "bg-background shadow-card"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t.l}
+            </button>
+          ))}
+        </div>
 
-          <TabsContent value="accepted" className="mt-4 space-y-3">
-            {loading ? (
-              <Loader2 className="mx-auto my-10 h-6 w-6 animate-spin text-muted-foreground" />
-            ) : accepted.length === 0 ? (
-              <Empty msg="No accepted gigs yet. Tap Home to find one." />
-            ) : (
-              accepted.map((g) => <GigCard key={g.id} gig={g} />)
-            )}
-          </TabsContent>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full border-2 font-semibold"
+          onClick={reload}
+        >
+          <RefreshCw className="mr-1.5 size-4" /> Refresh
+        </Button>
 
-          <TabsContent value="posted" className="mt-4 space-y-3">
-            {loading ? (
-              <Loader2 className="mx-auto my-10 h-6 w-6 animate-spin text-muted-foreground" />
-            ) : posted.length === 0 ? (
-              <Empty msg="You haven't posted any gigs yet." />
-            ) : (
-              posted.map((g) => <GigCard key={g.id} gig={g} />)
+        {loading && (
+          <p className="py-8 text-center text-sm text-muted-foreground">Loading…</p>
+        )}
+
+        {!loading && tab === "accepted" && (
+          <div className="space-y-3">
+            {accepted.length === 0 && (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                You haven't accepted any gigs yet.
+              </p>
             )}
-          </TabsContent>
-        </Tabs>
+            {accepted.map((row) =>
+              row.gigs ? (
+                <GigCard
+                  key={row.id}
+                  gig={row.gigs}
+                  distanceKm={
+                    row.gigs.latitude != null && row.gigs.longitude != null
+                      ? distanceKm(origin, {
+                          lat: row.gigs.latitude,
+                          lng: row.gigs.longitude,
+                        })
+                      : null
+                  }
+                  done={Boolean(row.completed_at)}
+                  onDone={() => markDone(row)}
+                />
+              ) : null,
+            )}
+          </div>
+        )}
+
+        {!loading && tab === "posted" && (
+          <div className="space-y-3">
+            {posted.length === 0 && (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                You haven't posted any gigs yet.
+              </p>
+            )}
+            {posted.map((g) => (
+              <GigCard key={g.id} gig={g} mine />
+            ))}
+          </div>
+        )}
       </div>
     </MobileShell>
   );
